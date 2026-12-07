@@ -1471,6 +1471,53 @@ describe('TestRailClient', () => {
         );
     });
 
+    test('getPlan retrieves plan details with entries', async () => {
+        const mockPlan = { id: 7, name: 'Plan P', project_id: 1, entries: [{ id: 'e1', runs: [{ id: 2 }] }] };
+        fetchMock.mockResolvedValue({
+            ok: true,
+            json: async () => mockPlan
+        });
+
+        const result = await client.getPlan(7);
+
+        expect(result).toEqual(mockPlan);
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://testrail.io/index.php?/api/v2/get_plan/7',
+            expect.objectContaining({ method: 'GET' })
+        );
+    });
+
+    test('getPlans returns plans array with filters', async () => {
+        const mockPlans = [{ id: 7, name: 'Plan P', project_id: 1 }];
+        fetchMock.mockResolvedValue({
+            ok: true,
+            json: async () => ({ plans: mockPlans, _links: { next: null } })
+        });
+
+        const result = await client.getPlans(1, { is_completed: '0' });
+
+        expect(result).toEqual(mockPlans);
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://testrail.io/index.php?/api/v2/get_plans/1&is_completed=0&limit=250',
+            expect.any(Object)
+        );
+    });
+
+    test('getPlans without filter returns an empty array for an empty page', async () => {
+        fetchMock.mockResolvedValue({
+            ok: true,
+            json: async () => ({ plans: [], _links: { next: null } })
+        });
+
+        const result = await client.getPlans(1);
+
+        expect(result).toEqual([]);
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://testrail.io/index.php?/api/v2/get_plans/1&limit=250',
+            expect.any(Object)
+        );
+    });
+
     test('getResults returns results array', async () => {
         const mockResults = [{ id: 10, test_id: 2 }];
         fetchMock.mockResolvedValue({
@@ -1624,6 +1671,24 @@ describe('TestRailClient', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    test('paginateAll pages through flat array responses by offset', async () => {
+        const full = Array.from({ length: 250 }, (_, i) => ({ id: i + 1 }));
+        const second = [{ id: 1001 }, { id: 1002 }];
+        fetchMock
+            .mockResolvedValueOnce({ ok: true, json: async () => full })
+            .mockResolvedValueOnce({ ok: true, json: async () => second });
+        const result = await client.getPlans(1);
+        expect(result).toHaveLength(252);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls[1][0]).toContain('get_plans/1&limit=250&offset=250');
+    });
+    test('paginateAll stops when a flat array endpoint ignores offset', async () => {
+        const full = Array.from({ length: 250 }, (_, i) => ({ id: i + 1 }));
+        fetchMock.mockResolvedValue({ ok: true, json: async () => full });
+        const result = await client.getPlans(1);
+        expect(result).toHaveLength(250);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
     test('paginateAll requests limit=250 and does not follow a limit=0 link at the same offset', async () => {
         const projects = [{ id: 1, name: 'Project 1' }];
         fetchMock.mockResolvedValue({

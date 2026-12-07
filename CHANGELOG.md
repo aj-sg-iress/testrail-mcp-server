@@ -3,9 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- `query_plan` tool (read-only) to retrieve test plans. `action: "one"` returns a plan with its nested entries and a flat `runs` list; `action: "many"` lists a project's plans with optional filters. Runs now include `plan_id`, `config`, and `config_ids` when TestRail returns them. `query_run` with `action: "many"` is unchanged and still omits runs that belong to a plan; use `query_plan` to reach them.
 - Log the TestRail API version when the MCP server starts. Instances that do not expose `get_version` (HTTP 404) log `undefined` and still start.
 
 ### Fixed
+- List requests on instances that return flat arrays (no `_links`) now fetch every page by `offset` instead of stopping after the first page (250 items). Endpoints that ignore `offset` stop after the repeated page.
 - Bump `zod` from `4.6.5` to `4.6.7` so oversized arrays, sets, and maps are rejected before each element is validated ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
 
 ## [3.3.1]

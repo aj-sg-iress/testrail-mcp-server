@@ -1,6 +1,7 @@
 import { Priority, CaseType, Template, Status, Test, Label, User, ConfigurationGroup } from "../tools/commons/types.js";
 import { Project } from "../tools/projects/types.js";
 import { Run } from "../tools/runs/types.js";
+import { Plan } from "../tools/plans/types.js";
 import { Attachment, AttachmentItem, AttachmentEntityType } from "../tools/attachments/types.js";
 import { Section } from "../tools/sections/types.js";
 import { Suite } from "../tools/suites/types.js";
@@ -297,6 +298,20 @@ export class TestRailClient {
         return this.paginateAll<Run>(url, 'runs');
     }
 
+    async getPlan(planId: number): Promise<Plan> {
+        return this.get<Plan>(`${API_BASE_V2}/get_plan/${planId}`);
+    }
+
+    async getPlans(projectId: number, filter?: Record<string, string>): Promise<Plan[]> {
+        let url = `${API_BASE_V2}/get_plans/${projectId}`;
+        if (filter) {
+            for (const [key, value] of Object.entries(filter)) {
+                url += `&${key}=${encodeURIComponent(value)}`;
+            }
+        }
+        return this.paginateAll<Plan>(url, 'plans');
+    }
+
     async getResults(testId: number): Promise<Result[]> {
         const url = `${API_BASE_V2}/get_results/${testId}`;
         return this.paginateAll<Result>(url, 'results');
@@ -433,6 +448,7 @@ export class TestRailClient {
 
     private async paginateAll<T>(url: string, dataKey: string): Promise<T[]> {
         const allItems: T[] = [];
+        let previousFlatPage: string | null = null;
         let page: TestRailUrl | null = TestRailUrl.parse(url).withValidPageLimit();
 
         while (page) {
@@ -442,8 +458,21 @@ export class TestRailClient {
             // Handle older TestRail versions (pre-7.x) that return flat arrays
             // instead of paginated objects like { "suites": [...], "_links": {...} }
             if (Array.isArray(response)) {
-                allItems.push(...response);
-                break;
+                // Some instances return a flat array but still honour `offset`.
+                // A full page means there may be more. A short page, an oversized
+                // page, or a page identical to the previous one (offset ignored) ends the loop.
+                const limit = page.limit();
+                const repeated = previousFlatPage !== null
+                    && JSON.stringify(response) === previousFlatPage;
+                if (!repeated) {
+                    allItems.push(...response);
+                }
+                if (repeated || limit === null || response.length !== limit) {
+                    break;
+                }
+                previousFlatPage = JSON.stringify(response);
+                page = page.withOffset(page.offset() + limit);
+                continue;
             }
 
             if (response?.[dataKey] && Array.isArray(response[dataKey])) {
